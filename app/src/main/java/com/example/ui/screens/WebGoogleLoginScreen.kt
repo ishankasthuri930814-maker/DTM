@@ -75,22 +75,29 @@ fun WebGoogleLoginScreen(
     var completionTriggered by remember { mutableStateOf(false) }
 
     val webView = remember {
-        WebView(context).apply {
-            WebViewCookieConfig.configure(this)
-        }
+        runCatching {
+            WebView(context).apply {
+                WebViewCookieConfig.configure(this)
+            }
+        }.getOrNull()
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(webView) {
         onDispose {
-            webView.stopLoading()
-            webView.destroy()
+            webView?.stopLoading()
+            webView?.destroy()
         }
     }
 
     fun extractUserAndComplete() {
         if (completionTriggered) return
         completionTriggered = true
-        webView.evaluateJavascript(DmtJsScripts.EXTRACT_GOOGLE_USER_JS) { raw ->
+        val view = webView
+        if (view == null) {
+            onLoginVerified("", "")
+            return
+        }
+        view.evaluateJavascript(DmtJsScripts.EXTRACT_GOOGLE_USER_JS) { raw ->
             val unquoted = DmtResultParser.unquoteJsResult(raw)
             val json = runCatching { JSONObject(unquoted) }.getOrNull()
             val email = json?.optString("email", "").orEmpty()
@@ -134,7 +141,7 @@ fun WebGoogleLoginScreen(
                 },
                 actions = {
                     IconButton(
-                        onClick = { webView.reload() },
+                        onClick = { webView?.reload() },
                         modifier = Modifier.testTag("web_login_reload_button")
                     ) {
                         Icon(
@@ -219,49 +226,63 @@ fun WebGoogleLoginScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            AndroidView(
-                factory = {
-                    webView.apply {
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView?,
-                                request: WebResourceRequest?
-                            ): Boolean {
-                                return false
-                            }
+            if (webView == null) {
+                Text(
+                    text = if (language == AppLanguage.SI) {
+                        "මෙම උපාංගයේ Android System WebView ලබා ගත නොහැක."
+                    } else {
+                        "Android System WebView is unavailable on this device."
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp)
+                )
+            } else {
+                AndroidView(
+                    factory = {
+                        webView.apply {
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?
+                                ): Boolean {
+                                    return false
+                                }
 
-                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                isLoading = true
-                                if (!url.isNullOrBlank()) currentUrl = url
-                            }
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                    isLoading = true
+                                    if (!url.isNullOrBlank()) currentUrl = url
+                                }
 
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                isLoading = false
-                                if (!url.isNullOrBlank()) currentUrl = url
-                                WebViewCookieConfig.flushCookies()
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    isLoading = false
+                                    if (!url.isNullOrBlank()) currentUrl = url
+                                    WebViewCookieConfig.flushCookies()
 
-                                val cookiesActive = WebViewCookieConfig.hasActiveGoogleSessionCookies()
-                                hasGoogleCookies = cookiesActive
+                                    val cookiesActive = WebViewCookieConfig.hasActiveGoogleSessionCookies()
+                                    hasGoogleCookies = cookiesActive
 
-                                val lower = url.orEmpty().lowercase()
-                                val reachedLoggedInGoogleHome =
-                                    lower.contains("myaccount.google.com") ||
-                                        lower.contains("accounts.google.com/manageaccount") ||
-                                        lower.startsWith("https://www.google.com") ||
-                                        lower.contains("eservices.motortraffic.gov.lk")
+                                    val lower = url.orEmpty().lowercase()
+                                    val reachedLoggedInGoogleHome =
+                                        lower.contains("myaccount.google.com") ||
+                                            lower.contains("accounts.google.com/manageaccount") ||
+                                            lower.startsWith("https://www.google.com") ||
+                                            lower.contains("eservices.motortraffic.gov.lk")
 
-                                if (cookiesActive && reachedLoggedInGoogleHome) {
-                                    extractUserAndComplete()
+                                    if (cookiesActive && reachedLoggedInGoogleHome) {
+                                        extractUserAndComplete()
+                                    }
                                 }
                             }
+                            loadUrl(WebViewCookieConfig.GOOGLE_WEB_LOGIN_URL)
                         }
-                        loadUrl(WebViewCookieConfig.GOOGLE_WEB_LOGIN_URL)
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
-            if (isLoading) {
+            if (isLoading && webView != null) {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()

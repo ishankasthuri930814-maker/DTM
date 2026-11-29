@@ -149,13 +149,16 @@ fun VehicleLookupScreen(
     var currentPortalUrl by remember { mutableStateOf(WebViewCookieConfig.DMT_LIMITED_INFO_URL) }
 
     val portalWebView = remember {
-        WebView(context).apply {
-            WebViewCookieConfig.configure(this)
-        }
+        runCatching {
+            WebView(context).apply {
+                WebViewCookieConfig.configure(this)
+            }
+        }.getOrNull()
     }
 
     fun inspectPortalDom(retryCaptchaDelayMs: Long = 0L) {
-        portalWebView.evaluateJavascript(DmtJsScripts.INSPECT_DMT_PAGE_JS) { raw ->
+        val view = portalWebView ?: return
+        view.evaluateJavascript(DmtJsScripts.INSPECT_DMT_PAGE_JS) { raw ->
             if (!raw.isNullOrBlank() && raw != "null") {
                 onDmtPageInspected(raw)
             }
@@ -163,7 +166,7 @@ fun VehicleLookupScreen(
         if (retryCaptchaDelayMs > 0L) {
             scope.launch {
                 delay(retryCaptchaDelayMs)
-                portalWebView.evaluateJavascript(DmtJsScripts.INSPECT_DMT_PAGE_JS) { raw ->
+                portalWebView?.evaluateJavascript(DmtJsScripts.INSPECT_DMT_PAGE_JS) { raw ->
                     if (!raw.isNullOrBlank() && raw != "null") {
                         onDmtPageInspected(raw)
                     }
@@ -172,23 +175,23 @@ fun VehicleLookupScreen(
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(portalWebView) {
         onDispose {
-            portalWebView.stopLoading()
-            portalWebView.destroy()
+            portalWebView?.stopLoading()
+            portalWebView?.destroy()
         }
     }
 
     LaunchedEffect(state.portalReloadTrigger) {
         if (state.portalReloadTrigger > 0) {
             isPortalLoading = true
-            portalWebView.loadUrl(WebViewCookieConfig.DMT_LIMITED_INFO_URL)
+            portalWebView?.loadUrl(WebViewCookieConfig.DMT_LIMITED_INFO_URL)
         }
     }
 
     LaunchedEffect(state.captchaRefreshTrigger) {
         if (state.captchaRefreshTrigger > 0) {
-            portalWebView.evaluateJavascript(DmtJsScripts.REFRESH_CAPTCHA_JS) {
+            portalWebView?.evaluateJavascript(DmtJsScripts.REFRESH_CAPTCHA_JS) {
                 inspectPortalDom(retryCaptchaDelayMs = 900L)
             }
         }
@@ -196,13 +199,18 @@ fun VehicleLookupScreen(
 
     LaunchedEffect(state.pendingSubmitTrigger) {
         if (state.pendingSubmitTrigger > 0) {
+            val view = portalWebView
+            if (view == null) {
+                onSubmitScriptResult(false, "WebView unavailable on device.")
+                return@LaunchedEffect
+            }
             val js = DmtJsScripts.buildFillAndSubmitJs(
                 registrationNumber = state.registrationInput,
                 chassisNumber = state.chassisInput,
                 captchaCode = state.captchaInput,
                 province = state.selectedProvince
             )
-            portalWebView.evaluateJavascript(js) { raw ->
+            view.evaluateJavascript(js) { raw ->
                 val clean = DmtResultParser.unquoteJsResult(raw)
                 val obj = runCatching { JSONObject(clean) }.getOrNull()
                 val submitted = obj?.optBoolean("submitted", false) ?: false
@@ -578,7 +586,11 @@ fun VehicleLookupScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .let {
-                        if (state.showLivePortalModal) it.navigationBarsPadding() else it
+                        if (state.showLivePortalModal) {
+                            it.navigationBarsPadding()
+                        } else {
+                            it
+                        }
                     }
             ) {
                 if (state.showLivePortalModal) {
@@ -603,7 +615,7 @@ fun VehicleLookupScreen(
                             }
                         },
                         actions = {
-                            IconButton(onClick = { portalWebView.reload() }) {
+                            IconButton(onClick = { portalWebView?.reload() }) {
                                 Icon(Icons.Filled.Refresh, contentDescription = "Reload DMT Portal")
                             }
                         }
@@ -613,46 +625,55 @@ fun VehicleLookupScreen(
                     }
                 }
 
-                AndroidView(
-                    factory = {
-                        portalWebView.apply {
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): Boolean = false
+                if (portalWebView != null) {
+                    AndroidView(
+                        factory = {
+                            portalWebView.apply {
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): Boolean = false
 
-                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                    isPortalLoading = true
-                                    if (!url.isNullOrBlank()) currentPortalUrl = url
-                                }
+                                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                        isPortalLoading = true
+                                        if (!url.isNullOrBlank()) currentPortalUrl = url
+                                    }
 
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    isPortalLoading = false
-                                    if (!url.isNullOrBlank()) currentPortalUrl = url
-                                    WebViewCookieConfig.flushCookies()
-                                    inspectPortalDom(retryCaptchaDelayMs = 700L)
-                                }
-
-                                override fun onReceivedError(
-                                    view: WebView?,
-                                    request: WebResourceRequest?,
-                                    error: WebResourceError?
-                                ) {
-                                    if (request?.isForMainFrame == true) {
+                                    override fun onPageFinished(view: WebView?, url: String?) {
                                         isPortalLoading = false
-                                        onDmtPageError(
-                                            error?.description?.toString()
-                                                ?: "Unable to connect to eservices.motortraffic.gov.lk"
-                                        )
+                                        if (!url.isNullOrBlank()) currentPortalUrl = url
+                                        WebViewCookieConfig.flushCookies()
+                                        inspectPortalDom(retryCaptchaDelayMs = 700L)
+                                    }
+
+                                    override fun onReceivedError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        error: WebResourceError?
+                                    ) {
+                                        if (request?.isForMainFrame == true) {
+                                            isPortalLoading = false
+                                            onDmtPageError(
+                                                error?.description?.toString()
+                                                    ?: "Unable to connect to eservices.motortraffic.gov.lk"
+                                            )
+                                        }
                                     }
                                 }
+                                loadUrl(WebViewCookieConfig.DMT_LIMITED_INFO_URL)
                             }
-                            loadUrl(WebViewCookieConfig.DMT_LIMITED_INFO_URL)
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
+                        },
+                        update = { view ->
+                            view.visibility = if (state.showLivePortalModal) {
+                                android.view.View.VISIBLE
+                            } else {
+                                android.view.View.INVISIBLE
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
     }

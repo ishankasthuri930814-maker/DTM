@@ -18,9 +18,11 @@ object WebViewCookieConfig {
 
     @SuppressLint("SetJavaScriptEnabled")
     fun configure(webView: WebView) {
-        val cookieManager = CookieManager.getInstance()
-        cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(webView, true)
+        runCatching {
+            val cookieManager = CookieManager.getInstance()
+            cookieManager.setAcceptCookie(true)
+            cookieManager.setAcceptThirdPartyCookies(webView, true)
+        }
 
         webView.settings.apply {
             javaScriptEnabled = true
@@ -38,15 +40,17 @@ object WebViewCookieConfig {
     }
 
     fun hasActiveGoogleSessionCookies(): Boolean {
-        val cookieManager = CookieManager.getInstance()
-        val accountsCookies = cookieManager.getCookie("https://accounts.google.com").orEmpty()
-        val googleCookies = cookieManager.getCookie("https://www.google.com").orEmpty()
-        val combined = "$accountsCookies;$googleCookies"
-        return combined.contains("SID=") ||
-            combined.contains("SAPISID=") ||
-            combined.contains("HSID=") ||
-            combined.contains("__Secure-1PSID=") ||
-            combined.contains("__Secure-3PSID=")
+        return runCatching {
+            val cookieManager = CookieManager.getInstance()
+            val accountsCookies = cookieManager.getCookie("https://accounts.google.com").orEmpty()
+            val googleCookies = cookieManager.getCookie("https://www.google.com").orEmpty()
+            val combined = "$accountsCookies;$googleCookies"
+            combined.contains("SID=") ||
+                combined.contains("SAPISID=") ||
+                combined.contains("HSID=") ||
+                combined.contains("__Secure-1PSID=") ||
+                combined.contains("__Secure-3PSID=")
+        }.getOrDefault(false)
     }
 
     fun flushCookies() {
@@ -54,9 +58,15 @@ object WebViewCookieConfig {
     }
 
     fun clearAllWebCookies(onCleared: () -> Unit = {}) {
-        val cookieManager = CookieManager.getInstance()
-        cookieManager.removeAllCookies {
-            cookieManager.flush()
+        val handled = runCatching {
+            val cookieManager = CookieManager.getInstance()
+            cookieManager.removeAllCookies {
+                runCatching { cookieManager.flush() }
+                onCleared()
+            }
+            true
+        }.getOrDefault(false)
+        if (!handled) {
             onCleared()
         }
     }

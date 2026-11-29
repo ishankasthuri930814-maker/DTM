@@ -106,7 +106,9 @@ class MainActivity : ComponentActivity() {
                                         onBack = vm::navigateBackToLookup
                                     )
                                 } else {
-                                    vm.navigateBackToLookup()
+                                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                                        vm.navigateBackToLookup()
+                                    }
                                 }
                             }
                         }

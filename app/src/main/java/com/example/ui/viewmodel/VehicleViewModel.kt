@@ -55,11 +55,14 @@ class VehicleViewModel(application: Application) : AndroidViewModel(application)
     init {
         viewModelScope.launch {
             val session = prefs.sessionFlow.first()
-            val hasGoogleCookies = WebViewCookieConfig.hasActiveGoogleSessionCookies()
-            val validSession = session.isGoogleWebAuthenticated && hasGoogleCookies
-
-            if (!validSession && session.isGoogleWebAuthenticated) {
-                prefs.clearSession()
+            val validSession = if (session.isGoogleWebAuthenticated) {
+                val hasGoogleCookies = WebViewCookieConfig.hasActiveGoogleSessionCookies()
+                if (!hasGoogleCookies) {
+                    prefs.clearSession()
+                }
+                hasGoogleCookies
+            } else {
+                false
             }
 
             _uiState.update {

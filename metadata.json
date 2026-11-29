@@ -1,0 +1,6 @@
+{
+  "name": "LankaAuto Info",
+  "description": "Look up Sri Lanka DMT Limited Vehicle Information via authenticated Google Web Session and view structured vehicle specs in a modern Material 3 interface.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

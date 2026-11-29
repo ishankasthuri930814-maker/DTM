@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">LankaAuto Info</string>
+    <string name="dmt_portal_url">https://eservices.motortraffic.gov.lk/VehicleInfo/showLimitedInformationEntry.action</string>
+    <string name="hero_banner_desc">Sri Lanka Vehicle Registry Banner</string>
+    <string name="empty_lookup_desc">Vehicle Inspection Document Illustration</string>
+    <string name="sign_in_google_web">Sign in with Google on Web</string>
+    <string name="sign_out">Sign out</string>
+    <string name="vehicle_reg_hint">e.g. WP CAB-1234</string>
+    <string name="chassis_hint">e.g. NZE141-6012345</string>
+    <string name="captcha_hint">Enter security code</string>
+</resources>
